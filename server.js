@@ -138,15 +138,13 @@ const XPActivity = mongoose.model('XPActivity', xpActivitySchema);
 // Middleware
 app.use(cors({
     origin: process.env.NODE_ENV === 'production' ? [
-        'https://blogpad-sujal.vercel.app',
-        'https://techno-blogpad.vercel.app',
-        'https://sujal-blogpad.vercel.app',
-        'https://blogpad-2024.vercel.app',
-        'https://my-blogpad-app.vercel.app'
+        'https://blogpad-one.vercel.app',
+        'https://blogpad-lp70u1i13-sujals-projects-6d88b0d4.vercel.app'
     ] : true,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization']
+    allowedHeaders: ['Content-Type', 'Authorization', 'Cookie'],
+    exposedHeaders: ['Set-Cookie']
 }));
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
@@ -155,9 +153,10 @@ app.use(session({
     resave: false,
     saveUninitialized: false,
     cookie: {
-        secure: false,
+        secure: process.env.NODE_ENV === 'production',
         maxAge: 24 * 60 * 60 * 1000, // 24 hours
-        httpOnly: true
+        httpOnly: true,
+        sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax'
     }
 }));
 
@@ -298,7 +297,7 @@ app.post('/auth/register', async (req, res) => {
         console.error('Registration error:', error);
         res.status(500).json({ 
             error: 'Registration failed', 
-            details: process.env.NODE_ENV === 'development' ? error.message : 'Internal server error',
+            details: error.message,
             timestamp: new Date().toISOString()
         });
     }
@@ -854,32 +853,61 @@ app.put('/api/posts/:id', requireAuth, async (req, res) => {
 app.delete('/api/posts/:id', requireAuth, async (req, res) => {
     const { id } = req.params;
     
+    console.log('Delete request for post ID:', id, 'by user:', req.session.userId);
+    
+    if (!id) {
+        return res.status(400).json({ error: 'Post ID is required' });
+    }
+    
     try {
+        // Validate ObjectId format
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({ error: 'Invalid post ID format' });
+        }
+        
         const deletedPost = await BlogPost.findOneAndDelete({
             _id: id,
             user_id: req.session.userId
         });
         
         if (!deletedPost) {
-            return res.status(404).json({ error: 'Post not found' });
+            console.log('Post not found or user not authorized. Post ID:', id, 'User ID:', req.session.userId);
+            return res.status(404).json({ error: 'Post not found or you are not authorized to delete it' });
         }
+        
+        console.log('Post deleted successfully:', deletedPost.title);
         
         const wordCount = (deletedPost.content || '').split(/\s+/).filter(word => word.length > 0).length;
         
         // Update user stats
         const user = await User.findById(req.session.userId);
-        if (user.posts_count > 0) {
-            user.posts_count -= 1;
+        if (user) {
+            if (user.posts_count > 0) {
+                user.posts_count -= 1;
+            }
+            if (user.monthly_posts_count > 0) {
+                user.monthly_posts_count -= 1;
+            }
+            if (user.total_words >= wordCount) {
+                user.total_words -= wordCount;
+            }
+            await user.save();
+            console.log('User stats updated after post deletion');
         }
-        if (user.total_words >= wordCount) {
-            user.total_words -= wordCount;
-        }
-        await user.save();
         
-        res.json({ message: 'Post deleted successfully' });
+        res.json({ 
+            message: 'Post deleted successfully',
+            deletedPost: {
+                id: deletedPost._id,
+                title: deletedPost.title
+            }
+        });
     } catch (error) {
         console.error('Error deleting post:', error);
-        res.status(500).json({ error: 'Failed to delete post' });
+        res.status(500).json({ 
+            error: 'Failed to delete post',
+            details: error.message
+        });
     }
 });
 
@@ -1569,7 +1597,11 @@ app.post('/api/gamification/unlock-theme', requireAuth, async (req, res) => {
     }
 });
 
-app.listen(port, '0.0.0.0', () => {
-    console.log(`Server running on port ${port}`);
-    console.log(`Visit http://localhost:${port} to access the application`);
-});
+if (process.env.NODE_ENV !== 'production') {
+    app.listen(port, '0.0.0.0', () => {
+        console.log(`Server running on port ${port}`);
+        console.log(`Visit http://localhost:${port} to access the application`);
+    });
+}
+
+module.exports = app;

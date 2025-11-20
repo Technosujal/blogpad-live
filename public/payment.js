@@ -17,6 +17,18 @@ document.addEventListener('DOMContentLoaded', function() {
     loadPlanDetails();
     initializeFormValidation();
     initializePaymentTabs();
+    
+    // Ensure UPI is visible by default
+    setTimeout(() => {
+        const upiSection = document.getElementById('upiPayment');
+        const upiTab = document.querySelector('[data-method="upi"]');
+        if (upiSection && upiTab) {
+            upiSection.style.display = 'block';
+            upiSection.classList.add('active');
+            upiTab.classList.add('active');
+        }
+    }, 100);
+    
     checkAuth();
     
     // Add hover animations to UPI apps

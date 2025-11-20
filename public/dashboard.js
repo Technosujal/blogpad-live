@@ -13,22 +13,34 @@ const sidebar = document.querySelector('.sidebar');
 
 // Initialize dashboard
 document.addEventListener('DOMContentLoaded', async function() {
-    await checkAuth();
-    await loadPosts();
-    initializeEventListeners();
-    await refreshAllStats();
-    loadUserProfile();
-    initializeSettings();
-    initWordCount();
-    initRichEditor();
-    loadSavedAvatar();
-    setupAutoSave();
-    initializeDarkMode();
-    initAIAssistant();
-    initTypingPractice();
-    initializeFeedback();
-    initializeDiscover();
-    initializeGamification();
+    try {
+        await checkAuth();
+        await loadPosts();
+        initializeEventListeners();
+        await refreshAllStats();
+        loadUserProfile();
+        initializeSettings();
+        initWordCount();
+        initRichEditor();
+        loadSavedAvatar();
+        setupAutoSave();
+        initializeDarkMode();
+        initAIAssistant();
+        initTypingPractice();
+        initializeFeedback();
+        initializeDiscover();
+        initializeGamification();
+    } catch (error) {
+        console.error('Dashboard initialization error:', error);
+        // Show user-friendly error message
+        document.body.innerHTML = `
+            <div style="display: flex; justify-content: center; align-items: center; height: 100vh; flex-direction: column;">
+                <h2>Dashboard Loading Error</h2>
+                <p>Please refresh the page or contact support if the issue persists.</p>
+                <button onclick="location.reload()" style="padding: 10px 20px; margin-top: 10px;">Refresh Page</button>
+            </div>
+        `;
+    }
 });
 
 // Refresh all stats after data is loaded
@@ -41,22 +53,27 @@ async function refreshAllStats() {
 // Check if user is authenticated
 async function checkAuth() {
     try {
+        console.log('Checking authentication...');
         const response = await fetch('/auth/user', {
             credentials: 'include'
         });
+        console.log('Auth response status:', response.status);
         const data = await response.json();
+        console.log('Auth data:', data);
         
         if (!data.user) {
-            window.location.href = '/';
+            console.log('No user found, redirecting to login');
+            window.location.href = '/login';
             return;
         }
         
         currentUser = data.user;
+        console.log('Current user set:', currentUser);
         updateUserInfo();
         updateUsageDisplay();
     } catch (error) {
         console.error('Error checking auth:', error);
-        window.location.href = '/';
+        window.location.href = '/login';
     }
 }
 
@@ -171,10 +188,36 @@ function updatePricing() {
 }
 
 // Upgrade to plan function
-function upgradeToPlan(plan, price) {
-    const billingCycle = 'monthly';
-    const paymentUrl = `payment.html?plan=${plan}&billing=${billingCycle}&price=${price}`;
-    window.location.href = paymentUrl;
+async function upgradeToPlan(plan, price) {
+    try {
+        const billingCycle = document.querySelector('input[name="billing"]:checked')?.value || 'monthly';
+        
+        const response = await fetch('/api/start-subscription', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ plan, billing_cycle: billingCycle })
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            if (data.payment_required) {
+                // Show payment modal instead of redirecting
+                showPaymentModal(plan, billingCycle, price);
+            } else {
+                // Free trial started
+                alert(data.message);
+                closeModal();
+                await checkAuth(); // Refresh user data
+            }
+        } else {
+            alert(data.error || 'Failed to start subscription');
+        }
+    } catch (error) {
+        console.error('Upgrade error:', error);
+        alert('Failed to upgrade. Please try again.');
+    }
 }
 
 // Select plan (for modal)
@@ -183,13 +226,87 @@ async function selectPlan(plan) {
     const prices = { premium: billingCycle === 'yearly' ? 90 : 9, business: billingCycle === 'yearly' ? 190 : 19 };
     const price = prices[plan];
     
-    upgradeToPlan(plan, price);
+    await upgradeToPlan(plan, price);
+}
+
+// Show payment modal
+function showPaymentModal(plan, billingCycle, price) {
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.innerHTML = `
+        <div class="modal-content">
+            <h3>Complete Payment</h3>
+            <div class="payment-summary">
+                <h4>${plan.toUpperCase()} Plan</h4>
+                <p>Billing: ${billingCycle}</p>
+                <p>Amount: $${price}</p>
+            </div>
+            <form id="paymentForm">
+                <div class="form-group">
+                    <label>Card Number</label>
+                    <input type="text" id="cardNumber" placeholder="1234 5678 9012 3456" required>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Expiry</label>
+                        <input type="text" id="cardExpiry" placeholder="MM/YY" required>
+                    </div>
+                    <div class="form-group">
+                        <label>CVV</label>
+                        <input type="text" id="cardCvv" placeholder="123" required>
+                    </div>
+                </div>
+                <div class="form-actions">
+                    <button type="button" onclick="closeModal()" class="btn btn-secondary">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Pay $${price}</button>
+                </div>
+            </form>
+            <button onclick="closeModal()" class="close-modal">×</button>
+        </div>
+    `;
+    document.body.appendChild(modal);
+    
+    document.getElementById('paymentForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        processPayment(plan, billingCycle);
+    });
+}
+
+// Process payment
+async function processPayment(plan, billingCycle) {
+    try {
+        const cardDetails = {
+            number: document.getElementById('cardNumber').value,
+            expiry: document.getElementById('cardExpiry').value,
+            cvv: document.getElementById('cardCvv').value
+        };
+        
+        const response = await fetch('/api/process-payment', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ plan, billing_cycle: billingCycle, card_details: cardDetails })
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            alert(data.message);
+            closeModal();
+            await checkAuth(); // Refresh user data
+        } else {
+            alert(data.error || 'Payment failed');
+        }
+    } catch (error) {
+        console.error('Payment error:', error);
+        alert('Payment failed. Please try again.');
+    }
 }
 
 // Close modal
 function closeModal() {
-    const modal = document.querySelector('.modal-overlay');
-    if (modal) modal.remove();
+    const modals = document.querySelectorAll('.modal-overlay');
+    modals.forEach(modal => modal.remove());
 }
 
 // Initialize settings
@@ -722,7 +839,13 @@ async function loadPosts() {
             throw new Error('Failed to load posts');
         }
         
-        posts = await response.json();
+        const fetchedPosts = await response.json();
+        // Ensure consistent ID format for all posts
+        posts = fetchedPosts.map(post => ({
+            ...post,
+            id: post._id || post.id,
+            _id: post._id || post.id
+        }));
         renderPostsList();
         
     } catch (error) {
@@ -747,10 +870,11 @@ function renderPostsList() {
     postsList.innerHTML = posts.map(post => {
         const preview = post.content ? post.content.substring(0, 80) + '...' : 'No content';
         const date = new Date(post.created_at).toLocaleDateString();
-        const isActive = currentPostId === post.id ? 'active' : '';
+        const postId = post.id || post._id;
+        const isActive = currentPostId == postId ? 'active' : '';
         
         return `
-            <div class="post-item ${isActive}" data-post-id="${post.id}">
+            <div class="post-item ${isActive}" data-post-id="${postId}">
                 <h4>${post.title || 'Untitled'}</h4>
                 <div class="post-preview">${preview}</div>
                 <div class="post-date">${date}</div>
@@ -761,8 +885,8 @@ function renderPostsList() {
     // Add click listeners to post items
     document.querySelectorAll('.post-item').forEach(item => {
         item.addEventListener('click', (e) => {
-            const postId = parseInt(e.currentTarget.dataset.postId);
-            const post = posts.find(p => p.id === postId);
+            const postId = e.currentTarget.dataset.postId;
+            const post = posts.find(p => (p.id || p._id) == postId);
             if (post) {
                 loadPost(post);
             }
@@ -887,21 +1011,42 @@ async function deleteRecentPost(postId) {
     if (!confirm('Are you sure you want to delete this post?')) return;
     
     try {
+        console.log('Deleting recent post with ID:', postId);
+        
         const response = await fetch(`/api/posts/${postId}`, {
             method: 'DELETE',
-            credentials: 'include'
+            credentials: 'include',
+            headers: {
+                'Content-Type': 'application/json'
+            }
         });
         
         if (response.ok) {
-            posts = posts.filter(p => (p.id || p._id) != postId);
+            // Remove from posts array
+            posts = posts.filter(p => {
+                const currentId = p.id || p._id;
+                return currentId != postId;
+            });
+            
+            // Update UI
             loadRecentPosts();
             loadDashboardStats();
             loadAllPosts();
+            renderPostsList();
+            
+            // If this was the currently loaded post, clear the editor
+            if (currentPostId == postId) {
+                createNewPost();
+            }
+            
+            alert('Post deleted successfully!');
         } else {
-            alert('Failed to delete post');
+            const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
+            alert(`Failed to delete post: ${errorData.error || 'Unknown error'}`);
         }
     } catch (error) {
-        alert('Failed to delete post');
+        console.error('Error deleting recent post:', error);
+        alert(`Failed to delete post: ${error.message}`);
     }
 }
 
@@ -1632,7 +1777,16 @@ function loadPost(post) {
     const contentEditor = document.getElementById('postContent');
     const deleteBtn = document.getElementById('deletePostBtn');
 
+    // Ensure we have a valid post ID
     currentPostId = post.id || post._id;
+    console.log('Loading post with ID:', currentPostId, 'Post object:', post);
+    
+    if (!currentPostId) {
+        console.error('Post has no valid ID:', post);
+        alert('Error: Post has no valid ID');
+        return;
+    }
+    
     if (titleInput) titleInput.value = post.title || '';
     if (contentEditor) {
         if (contentEditor.contentEditable === 'true') {
@@ -1725,15 +1879,21 @@ async function savePost() {
         
         const savedPost = await response.json();
         
+        // Ensure consistent ID format
+        const postWithId = {
+            ...savedPost,
+            id: savedPost._id || savedPost.id,
+            _id: savedPost._id || savedPost.id
+        };
+        
         if (currentPostId) {
             const index = posts.findIndex(p => (p.id || p._id) == currentPostId);
             if (index !== -1) {
-                posts[index] = { ...savedPost, id: savedPost._id || savedPost.id };
+                posts[index] = postWithId;
             }
         } else {
-            const newPost = { ...savedPost, id: savedPost._id || savedPost.id };
-            posts.unshift(newPost);
-            currentPostId = newPost.id;
+            posts.unshift(postWithId);
+            currentPostId = postWithId.id;
             
             // Update user counts locally
             if (currentUser) {
@@ -1786,36 +1946,56 @@ async function savePost() {
 
 // Delete current post
 async function deletePost() {
-    if (!currentPostId) return;
+    if (!currentPostId) {
+        alert('No post selected for deletion.');
+        return;
+    }
     
     if (!confirm('Are you sure you want to delete this post? This action cannot be undone.')) {
         return;
     }
     
     try {
+        console.log('Deleting post with ID:', currentPostId);
+        
         const response = await fetch(`/api/posts/${currentPostId}`, {
             method: 'DELETE',
-            credentials: 'include'
+            credentials: 'include',
+            headers: {
+                'Content-Type': 'application/json'
+            }
         });
         
         if (!response.ok) {
-            throw new Error('Failed to delete post');
+            const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
+            throw new Error(errorData.error || `HTTP ${response.status}: ${response.statusText}`);
         }
         
-        posts = posts.filter(p => p.id !== currentPostId);
+        // Remove from posts array using both possible ID formats
+        posts = posts.filter(p => {
+            const postId = p.id || p._id;
+            return postId != currentPostId;
+        });
+        
+        // Update UI
         renderPostsList();
         loadDashboardStats();
         loadRecentPosts();
+        loadAllPosts();
         
+        // Load next post or create new one
         if (posts.length > 0) {
             loadPost(posts[0]);
         } else {
             createNewPost();
         }
         
+        // Show success message
+        alert('Post deleted successfully!');
+        
     } catch (error) {
         console.error('Error deleting post:', error);
-        alert('Failed to delete post. Please try again.');
+        alert(`Failed to delete post: ${error.message}`);
     }
 }
 
@@ -3274,20 +3454,30 @@ function closeBloggerProfile() {
 async function followBlogger(bloggerId) {
     try {
         // Get current blogger info from search results
-        const bloggerCard = document.querySelector(`[onclick*="followBlogger('${bloggerId}')"]`).closest('.blogger-card');
-        const bloggerName = bloggerCard.querySelector('h3').textContent;
-        const bloggerUsername = bloggerCard.querySelector('.blogger-username').textContent;
+        const bloggerCard = document.querySelector(`[onclick*="followBlogger('${bloggerId}')"]`)?.closest('.blogger-card');
         
-        // Store in localStorage
+        if (!bloggerCard) {
+            console.error('Blogger card not found');
+            alert('Unable to follow blogger. Please try again.');
+            return;
+        }
+        
+        const bloggerName = bloggerCard.querySelector('h3')?.textContent || 'Unknown';
+        const bloggerUsername = bloggerCard.querySelector('.blogger-username')?.textContent || '@unknown';
+        
+        // Store in localStorage first
         const following = JSON.parse(localStorage.getItem('following') || '[]');
         const isAlreadyFollowing = following.some(f => f.id === bloggerId);
         
         if (!isAlreadyFollowing) {
+            const postsText = bloggerCard.querySelector('.blogger-stats')?.textContent || '0 posts';
+            const postsMatch = postsText.match(/\d+/);
+            
             const bloggerData = {
                 id: bloggerId,
                 name: bloggerName,
                 username: bloggerUsername.replace('@', ''),
-                posts_count: parseInt(bloggerCard.querySelector('[class*="posts"]').textContent.match(/\d+/)[0]) || 0,
+                posts_count: postsMatch ? parseInt(postsMatch[0]) : 0,
                 followers_count: 0,
                 followedAt: new Date().toISOString()
             };
@@ -3296,36 +3486,90 @@ async function followBlogger(bloggerId) {
             localStorage.setItem('following', JSON.stringify(following));
         }
         
-        const response = await fetch(`/api/users/${bloggerId}/follow`, {
-            method: 'POST',
-            credentials: 'include'
-        });
-        
-        let isFollowing = !isAlreadyFollowing;
-        if (response.ok) {
-            const data = await response.json();
-            isFollowing = data.following;
-        }
-        
-        // Update all follow buttons for this user
-        const followBtns = document.querySelectorAll(`[onclick*="followBlogger('${bloggerId}')"]`);
-        followBtns.forEach(btn => {
-            if (isFollowing) {
-                btn.innerHTML = '<i class="fas fa-user-check"></i> Following';
-                btn.classList.remove('btn-secondary');
-                btn.classList.add('btn-success');
+        // Try API call
+        try {
+            const response = await fetch(`/api/users/${bloggerId}/follow`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                credentials: 'include'
+            });
+            
+            if (response.ok) {
+                const data = await response.json();
+                updateFollowButton(bloggerId, data.following);
+                alert(data.following ? 'Now following this blogger!' : 'Unfollowed blogger');
             } else {
-                btn.innerHTML = '<i class="fas fa-user-plus"></i> Follow';
-                btn.classList.remove('btn-success');
-                btn.classList.add('btn-secondary');
+                // API failed but localStorage worked
+                updateFollowButton(bloggerId, true);
+                alert('Following saved locally! (Server connection issue)');
             }
-        });
-        
-        alert(isFollowing ? 'Now following this blogger!' : 'Unfollowed blogger');
+        } catch (apiError) {
+            console.error('API call failed:', apiError);
+            // Fallback to localStorage success
+            updateFollowButton(bloggerId, true);
+            alert('Following saved locally! (Server offline)');
+        }
         
     } catch (error) {
         console.error('Error following blogger:', error);
-        alert('Failed to follow blogger');
+        alert('Failed to follow blogger. Please try again.');
+    }
+}
+
+// Update follow button appearance
+function updateFollowButton(bloggerId, isFollowing) {
+    const followBtns = document.querySelectorAll(`[onclick*="followBlogger('${bloggerId}')"]`);
+    followBtns.forEach(btn => {
+        if (isFollowing) {
+            btn.innerHTML = '<i class="fas fa-user-check"></i> Following';
+            btn.classList.remove('btn-secondary');
+            btn.classList.add('btn-success');
+            btn.onclick = () => unfollowBlogger(bloggerId);
+        } else {
+            btn.innerHTML = '<i class="fas fa-user-plus"></i> Follow';
+            btn.classList.remove('btn-success');
+            btn.classList.add('btn-secondary');
+            btn.onclick = () => followBlogger(bloggerId);
+        }
+    });
+}
+
+// Unfollow blogger
+async function unfollowBlogger(bloggerId) {
+    try {
+        // Remove from localStorage
+        const following = JSON.parse(localStorage.getItem('following') || '[]');
+        const updatedFollowing = following.filter(f => f.id !== bloggerId);
+        localStorage.setItem('following', JSON.stringify(updatedFollowing));
+        
+        // Try API call
+        try {
+            const response = await fetch(`/api/users/${bloggerId}/follow`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                credentials: 'include'
+            });
+            
+            if (response.ok) {
+                const data = await response.json();
+                updateFollowButton(bloggerId, data.following);
+                alert('Unfollowed successfully!');
+            } else {
+                updateFollowButton(bloggerId, false);
+                alert('Unfollowed locally!');
+            }
+        } catch (apiError) {
+            updateFollowButton(bloggerId, false);
+            alert('Unfollowed locally!');
+        }
+        
+    } catch (error) {
+        console.error('Error unfollowing blogger:', error);
+        alert('Failed to unfollow. Please try again.');
     }
 }
 
@@ -3772,7 +4016,7 @@ async function handleLogout() {
         });
         
         if (response.ok) {
-            window.location.href = '/';
+            window.location.href = '/login';
         } else {
             alert('Logout failed. Please try again.');
         }

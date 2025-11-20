@@ -189,6 +189,11 @@
     animation: slideInFade 0.5s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* Ensure UPI section is visible by default */
+#upiPayment.active {
+    display: block !important;
+}
+
 @keyframes slideInFade {
     from {
         opacity: 0;
